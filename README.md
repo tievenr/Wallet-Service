@@ -1,17 +1,42 @@
 # Wallet Service
 
-A production-ready internal wallet system for managing virtual currencies in high-traffic applications. Built to handle concurrent transactions with strong consistency guarantees, this service maintains accurate balance tracking and complete audit trails through double-entry bookkeeping.
+A production-ready internal wallet system for managing virtual currencies with strong consistency guarantees. Deployed on AWS EC2 with automated CI/CD, featuring double-entry bookkeeping, pessimistic locking for concurrency control, and complete audit trails.
 
-## Overview
+## Live Demo
 
-This service provides a closed-loop virtual currency system for applications such as gaming platforms or loyalty reward programs. It tracks user balances of application-specific credits (e.g., "Gold Coins", "Gems") and ensures data integrity under high concurrency. Every transaction is recorded with full audit trails, balances can never go negative, and the system prevents race conditions through pessimistic locking.
+**Production deployment running on AWS EC2:**
+- **API Base URL**: http://16.171.254.143:8080
+- **Interactive Docs**: http://16.171.254.143:8080/docs
+- **Health Check**: http://16.171.254.143:8080/health/ready
 
-The system handles three core transaction types:
+**Try it now:**
+```bash
+# Check balance
+curl http://16.171.254.143:8080/api/v1/wallets/1/balance?asset_type_id=1
+
+# Make a transaction
+curl -X POST http://16.171.254.143:8080/api/v1/transactions/topup \
+  -H "Content-Type: application/json" \
+  -d '{"idempotency_key": "demo-001", "user_id": 1, "asset_type": "COIN", "amount": 100.00}'
+```
+
+> **Note**: This is a demo API for portfolio purposes. Feel free to test the endpoints!
+
+## Key Features
+
+- **Concurrency Control**: Pessimistic locking prevents race conditions under high traffic
+- **Double-Entry Ledger**: Every transaction creates balanced ledger entries for complete audit trails
+- **Idempotency**: Duplicate requests return cached results, preventing double-charges
+- **Strong Consistency**: Balances never go negative, deadlock-free transaction processing
+- **CI/CD Pipeline**: Automated testing (69 tests) and deployment via GitHub Actions
+- **Production-Ready**: Deployed on AWS EC2 with Nginx reverse proxy and Docker Compose
+
+**Transaction Types:**
 - **TOPUP**: User purchases credits (Treasury → User)
 - **BONUS**: System grants promotional credits (Marketing → User)  
 - **SPEND**: User spends credits on services (User → Revenue)
 
-**Built with**: FastAPI, MySQL 8.0 (InnoDB), SQLAlchemy, Docker
+**Tech Stack**: FastAPI | MySQL 8.0 (InnoDB) | SQLAlchemy | Docker | Nginx | AWS EC2 | GitHub Actions
 
 ## Architecture
 
@@ -96,59 +121,50 @@ graph TB
     │                   │                   │                   │
 ```
 
-### Database Schema
+## Deployment
 
-```mermaid
-erDiagram
-    ASSET_TYPES ||--o{ WALLETS : has
-    WALLETS ||--o{ TRANSACTIONS : involves
-    WALLETS ||--o{ LEDGER_ENTRIES : tracks
-    TRANSACTIONS ||--|{ LEDGER_ENTRIES : creates
-    
-    ASSET_TYPES {
-        int id PK
-        string code UK "COIN, GEM, GOLD"
-        string display_name
-        boolean is_active
-    }
-    
-    WALLETS {
-        bigint id PK
-        bigint user_id
-        int asset_type_id FK
-        decimal balance "20 digits, 8 decimal places"
-        boolean is_system_wallet "Treasury, Marketing, Revenue"
-        string system_wallet_type
-        datetime created_at
-        datetime updated_at
-    }
-    
-    TRANSACTIONS {
-        bigint id PK
-        string transaction_id UK
-        string idempotency_key UK
-        string type "TOPUP, BONUS, SPEND"
-        bigint user_id
-        int asset_type_id FK
-        decimal amount
-        string status "PENDING, COMPLETED, FAILED"
-        json metadata
-        datetime created_at
-        datetime completed_at
-    }
-    
-    LEDGER_ENTRIES {
-        bigint id PK
-        string transaction_id FK
-        bigint wallet_id FK
-        string entry_type "DEBIT, CREDIT"
-        decimal amount
-        decimal balance_before
-        decimal balance_after
-        string description
-        datetime created_at
-    }
+### Production Infrastructure
+
+**AWS EC2 Setup:**
+- **Instance**: Ubuntu 22.04 LTS (t2.micro)
+- **Reverse Proxy**: Nginx routing port 8080 → FastAPI (8000)
+- **Containerization**: Docker Compose with restart policies
+- **Database**: MySQL 8.0 with persistent volume storage
+
+**CI/CD Pipeline (GitHub Actions):**
+
+1. **Test Job** (runs on every push):
+   - Spins up MySQL 8.0 service container
+   - Runs database migrations via Alembic
+   - Executes 69 tests including concurrency tests
+   - Tests must pass before deployment
+
+2. **Deploy Job** (runs on push to main):
+   - SSHs into EC2 instance
+   - Pulls latest code from GitHub
+   - Rebuilds Docker containers
+   - Validates deployment via health check
+   - Completes in ~2-4 minutes
+
+**Manual Deployment:**
+```bash
+# On EC2 instance
+cd ~/wallet-service
+git pull origin main
+docker-compose -f docker-compose.prod.yml up -d --build
 ```
+
+## System Wallets
+
+The service uses three system wallets per asset type for internal accounting:
+
+| Wallet | User ID | Purpose |
+|--------|---------|------|
+| **TREASURY** | -1 | Source of funds for TOPUP transactions |
+| **MARKETING** | -2 | Source of funds for BONUS transactions |
+| **REVENUE** | -3 | Destination for SPEND transactions |
+
+Each system wallet is seeded with 1,000,000 units per asset type (except REVENUE which starts at 0).
 
 ## Quick Start
 
@@ -186,9 +202,9 @@ curl http://localhost:8000/health
 # {"status":"healthy"}
 ```
 
-## API Examples
+## API Usage
 
-### 1. TOPUP Transaction (User Purchases Credits)
+### TOPUP Transaction Example
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/transactions/topup \
@@ -217,71 +233,44 @@ curl -X POST http://localhost:8000/api/v1/transactions/topup \
 }
 ```
 
-### 2. BONUS Transaction (Marketing Grants Credits)
+**Additional endpoints:**
+- `POST /api/v1/transactions/bonus` - Grant promotional credits
+- `POST /api/v1/transactions/spend` - Spend credits on services  
+- `GET /api/v1/wallets/{user_id}/balance` - Check wallet balance
 
+Full API documentation with interactive testing available at: http://16.171.254.143:8080/docs
+
+## Deployment
+
+### Production Infrastructure
+
+**AWS EC2 Setup:**
+- **Instance**: Ubuntu 22.04 LTS (t2.micro)
+- **Reverse Proxy**: Nginx routing port 8080 → FastAPI (8000)
+- **Containerization**: Docker Compose with restart policies
+- **Database**: MySQL 8.0 with persistent volume storage
+
+**CI/CD Pipeline (GitHub Actions):**
+
+1. **Test Job** (runs on every push):
+   - Spins up MySQL 8.0 service container
+   - Runs database migrations via Alembic
+   - Executes 69 tests including concurrency tests
+   - Tests must pass before deployment
+
+2. **Deploy Job** (runs on push to main):
+   - SSHs into EC2 instance
+   - Pulls latest code from GitHub
+   - Rebuilds Docker containers
+   - Validates deployment via health check
+   - Completes in ~2-4 minutes
+
+**Manual Deployment:**
 ```bash
-curl -X POST http://localhost:8000/api/v1/transactions/bonus \
-  -H "Content-Type: application/json" \
-  -d '{
-    "idempotency_key": "bonus-user1-referral",
-    "user_id": 1,
-    "asset_type": "COIN",
-    "amount": 50.00,
-    "metadata": {"reason": "referral_bonus"}
-  }'
-```
-
-### 3. SPEND Transaction (User Spends Credits)
-
-```bash
-curl -X POST http://localhost:8000/api/v1/transactions/spend \
-  -H "Content-Type: application/json" \
-  -d '{
-    "idempotency_key": "spend-user1-item-001",
-    "user_id": 1,
-    "asset_type": "COIN",
-    "amount": 25.00,
-    "metadata": {"item_id": "sword_001"}
-  }'
-```
-
-**Insufficient Funds Response (400):**
-```json
-{
-  "detail": "User wallet has insufficient funds. Balance: 10.00, Required: 25.00"
-}
-```
-
-### 4. Check Wallet Balance
-
-```bash
-curl "http://localhost:8000/api/v1/wallets/1/balance?asset_type_id=1"
-```
-
-**Response:**
-```json
-{
-  "user_id": 1,
-  "asset_type_id": 1,
-  "asset_type_code": "COIN",
-  "balance": "125.00000000"
-}
-```
-
-### 5. Idempotency (Duplicate Request)
-
-```bash
-# Send the same request twice with the same idempotency_key
-curl -X POST http://localhost:8000/api/v1/transactions/topup \
-  -H "Content-Type: application/json" \
-  -d '{
-    "idempotency_key": "topup-user1-001",
-    "user_id": 1,
-    "asset_type": "COIN",
-    "amount": 100.00
-  }'
-
-# Second request returns the SAME transaction_id (no duplicate processing)
+# On EC2 instance
+cd ~/wallet-service
+git pull origin main
+docker-compose -f docker-compose.prod.yml up -d --build
 ```
 
 ## System Wallets
@@ -391,80 +380,4 @@ pytest tests/ -v
 
 # Run specific test categories
 pytest tests/test_concurrency.py -v
-```
-
-## Project Structure
-
-```
-wallet-service/
-├── app/
-│   ├── main.py                 # FastAPI application entry point
-│   ├── config.py               # Environment configuration
-│   ├── database.py             # SQLAlchemy engine and session
-│   │
-│   ├── api/
-│   │   └── v1/
-│   │       ├── __init__.py     # API router aggregation
-│   │       ├── health.py       # Health check endpoint
-│   │       ├── wallets.py      # Balance endpoints
-│   │       └── transactions.py # TOPUP, BONUS, SPEND endpoints
-│   │
-│   ├── models/
-│   │   ├── asset_types.py      # Asset type model (COIN, GEM, GOLD)
-│   │   ├── wallet.py           # Wallet model with balance
-│   │   ├── transaction.py      # Transaction model with idempotency
-│   │   └── ledger.py           # Ledger entry model (double-entry)
-│   │
-│   ├── repositories/
-│   │   ├── wallet_repository.py      # Wallet CRUD + locking
-│   │   ├── transaction_repository.py # Transaction CRUD + idempotency
-│   │   └── ledger_repository.py      # Ledger entry creation
-│   │
-│   ├── services/
-│   │   ├── transaction_service.py    # Core business logic (TOPUP, BONUS, SPEND)
-│   │   └── wallet_service.py         # Wallet utilities
-│   │
-│   ├── schemas/
-│   │   ├── transaction.py      # Pydantic request/response models
-│   │   └── wallet.py           # Wallet response models
-│   │
-│   ├── utils/
-│   │   ├── constants.py        # System wallet IDs, transaction types
-│   │   └── exceptions.py       # Custom exceptions
-│   │
-│   └── middleware/
-│       └── error_handler.py    # Global exception handlers
-│
-├── migrations/
-│   ├── env.py                  # Alembic configuration
-│   └── versions/
-│       └── 97548888b022_initial_schema.py  # Database schema
-│
-├── tests/
-│   ├── conftest.py             # Pytest fixtures (db_session, client)
-│   ├── test_wallet_repo.py     # Wallet repository tests
-│   ├── test_transaction_repo.py # Transaction repository tests
-│   ├── test_ledger_repo.py     # Ledger repository tests
-│   ├── test_transaction_service.py  # Service layer tests (24 tests)
-│   ├── test_transaction_api.py # API integration tests (21 tests)
-│   └── test_concurrency.py     # Concurrency and race condition tests
-│
-├── scripts/
-│   └── seed.sql                # Initial data (asset types, system wallets)
-│   └── startup.sh              # Quickstart Script
-|
-├── docker-compose.yml          # MySQL + App containers
-├── Dockerfile                  # Python 3.11 with dependencies
-├── requirements.txt            # Python packages
-├── alembic.ini                 # Database migration config
-├── locustfile.py               # Load testing scenarios
-└── .env.example                # Environment variables template
-```
-
-## API Documentation
-
-Interactive API documentation is automatically generated by FastAPI:
-
-- **Swagger UI**: http://localhost:8000/docs
-- **ReDoc**: http://localhost:8000/redoc
-# EC2 Deployed 
+``` 
