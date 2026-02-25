@@ -52,6 +52,19 @@ jobs:
           MYSQL_ROOT_PASSWORD: rootpassword
         run: |
           alembic upgrade head
+          
+      - name: Seed test database
+        env:
+          DATABASE_URL: mysql+pymysql://wallet_user:wallet_pass@localhost:3306/test_db
+          TEST_DATABASE_URL: mysql+pymysql://wallet_user:wallet_pass@localhost:3306/test_db
+          APP_ENV: testing
+          SECRET_KEY: test-secret-key
+          DB_USER: wallet_user
+          DB_PASSWORD: wallet_pass
+          DB_NAME: test_db
+          MYSQL_ROOT_PASSWORD: rootpassword
+        run: |
+          mysql -h 127.0.0.1 -u wallet_user -pwallet_pass test_db < scripts/seed.sql
 
       - name: Run concurrency tests
         env:
