@@ -1,4 +1,7 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends
+from sqlalchemy.orm import Session
+from sqlalchemy import text
+from app.database import get_db
 from app.config import settings
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy.exc import SQLAlchemyError
@@ -25,6 +28,15 @@ app = FastAPI(
 @app.get("/health")
 def health_check():
     return {"status": "healthy"}
+
+@app.get("/health/ready")
+def readiness_check(db: Session = Depends(get_db)):
+    """Readiness check - can we serve traffic?"""
+    try:
+        db.execute(text("SELECT 1"))
+        return {"status": "ready", "database": "connected"}
+    except Exception as e:
+        return {"status": "not_ready", "database": "disconnected", "error": str(e)}
 
 # Register exception handlers
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
